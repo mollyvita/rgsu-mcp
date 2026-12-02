@@ -1,6 +1,43 @@
-# RGSU MCP and relay
+# RGSU MCP
 
-The relay runs on a device that can open `https://my.rgsu.net/` directly. The Node server only listens on loopback, and a Cloudflare Tunnel provides HTTPS for the Worker to reach it. It does not store portal passwords, cookies or responses. Access to the relay requires a separate, randomly generated token.
+A read-only MCP server for `my.rgsu.net`. The Cloudflare Worker exposes stateless Streamable HTTP at `/mcp`. It logs into RGSU with Laravel's CSRF form and keeps a cookie jar in Worker memory. Direct requests from the tested Cloudflare Worker timed out, so the server uses the relay described below.
+
+## Run the Worker
+
+Install Node.js 22 or later and run `npm ci`. Set these Worker bindings for Wrangler:
+
+| Binding | Purpose |
+| --- | --- |
+| `RELAY_URL` | Configurable HTTPS URL of the relay's tunnel, e.g. `https://rgsu-relay.example.com` |
+| `RELAY_TOKEN` | Shared token for the relay |
+| `RGSU_LOGIN`, `RGSU_PASSWORD` | Portal credentials; use temporary local bindings when these are session-only |
+| `MCP_AUTH_TOKEN` | Independent bearer token required for all MCP requests, including local requests |
+
+For local development, run `npm run dev` with those bindings. Wrangler can read them from your shell with `CLOUDFLARE_INCLUDE_PROCESS_ENV=true`; only use that option in a shell containing no unrelated sensitive variables. Connect your MCP client to `http://127.0.0.1:8787/mcp` with `Authorization: Bearer <MCP_AUTH_TOKEN>`. For Cloudflare deployment, supply private bindings as Worker secrets **only if you want to persist those values**; no production secrets or deployment are needed to run the tests. Never commit credentials or tokens.
+
+```bash
+npm test
+npm run typecheck
+npx wrangler deploy --dry-run --outdir dist
+```
+
+## Tools
+
+| Tools | Portal sources |
+| --- | --- |
+| `get_schedule` | `GET /schedule` for CSRF; read-only `POST /schedule?startDate=YYYY-MM-DD&mode=day\|week\|month` for lessons |
+| `search_teachers`, `get_teacher_schedule` | `GET /schedule/teachers?q=...`; teacher schedule at `/schedule/teachers/{id}` |
+| `list_disciplines`, `get_attendance`, `get_absences` | `GET /disciplines-active` and `GET /study/journal?discipline_id=...`; only explicit “Не был” marks count as missed classes. Totals cover active disciplines and are paginated if needed. |
+| `get_grades`, `get_study_section` | `GET /grades/get/`, `/disciplines-active`, `/disciplines-passed`, `/academ-debts`, `/schedule-educational-process`, `/gia`, `/study/chat` |
+| `get_profile`, `get_notifications`, `get_payments` | `GET /student/profile`, `/notification`, `/student/payment` |
+| `get_documents` | `GET /request/document`, `/request/log`, `/certificate`; reads ID and record book previews on `/student/profile` without downloading PDFs |
+| `get_student_service` | `GET /dormitory`, `/scholarship`, `/portfolio`, `/briefing`, `/check-list`, `/military`, `/committee`, `/instructions`, `/my-articles`, `/science-library`, `/employment` |
+
+The tools do not submit document requests, mark notifications as read, make payments or generate SDO single-sign-on tokens. The account used to verify the portal did not return a grades list with populated rows, and standalone PDF exports could not be verified through the tunnel.
+
+## Relay
+
+The relay runs on a device that can open `https://my.rgsu.net/` directly. The Node server only listens on loopback; a reverse tunnel provides HTTPS for the Worker to reach it. It does not store portal passwords, cookies or responses. Access to the relay requires a separate, randomly generated token.
 
 ## Run the relay
 
@@ -29,6 +66,17 @@ ssh -NT -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -R 80:127.0.0.1:87
 ```
 
 Use the HTTPS URL printed by the service as `RELAY_URL` and the same `RELAY_TOKEN` in the calling Worker. Keep SSH connected; free hostnames can rotate on reconnect. Update `RELAY_URL` when that happens. Another reverse tunnel with an HTTPS endpoint can be used with the same protocol. The tunnel provider can see traffic decrypted at its HTTPS edge, including portal credentials and responses, so only use a provider you trust.
+
+If localhost.run is rate-limited, try Serveo or Pinggy instead:
+
+```bash
+# Serveo
+ssh -NT -o ServerAliveInterval=30 -R 80:127.0.0.1:8788 serveo.net
+# Pinggy (a free session expires after about an hour)
+ssh -NT -p 443 -o ServerAliveInterval=30 -R 0:127.0.0.1:8788 a.pinggy.io
+```
+
+For production, use a stable HTTPS hostname instead of a free temporary URL. For example, configure an SSH key and reserve a Serveo subdomain if available, or use another provider with a reserved hostname. The relay needs to run continuously on the device.
 
 ### Optional Cloudflare Tunnel
 
