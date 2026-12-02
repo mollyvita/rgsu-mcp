@@ -37,7 +37,7 @@ test("preserves manual redirects, multiple cookies, and login form bytes", async
     assert.equal(options.headers.get("cookie"), "session=test");
     assert.equal(options.headers.get("x-relay-token"), null);
     assert.equal(options.body.toString(), form);
-    const headers = new Headers({ Location: "/" });
+    const headers = new Headers({ Location: "/", "Content-Encoding": "gzip", "Content-Length": "123" });
     headers.append("Set-Cookie", "csrf=test; Path=/");
     headers.append("Set-Cookie", "session=updated; Path=/; HttpOnly");
     return new Response("redirect preview", { status: 302, headers });
