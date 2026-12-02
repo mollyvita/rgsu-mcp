@@ -1,0 +1,8 @@
+name = "rgsu-mcp"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[kv_namespaces]]
+binding = "RELAY_KV"
+id = "40636112a8b0493f9a21d885438e9a7f"
