@@ -1,7 +1,9 @@
 import { load } from "cheerio/slim";
 import { CookieJar } from "tough-cookie";
+import { activeRelayUrl } from "./relay-registration.ts";
 
 export interface Env {
+  RELAY_KV?: KVNamespace;
   RELAY_URL?: string;
   RELAY_TOKEN?: string;
   RGSU_LOGIN?: string;
@@ -169,16 +171,23 @@ export class RelayPortal {
 let cached: { env: Env; since: number; portal: RelayPortal } | undefined;
 
 async function getPortal(env: Env): Promise<NonNullable<typeof cached>> {
+  let url: string | undefined;
+  try {
+    url = await activeRelayUrl(env.RELAY_KV, env.RELAY_URL);
+  } catch {
+    throw new PortalError("Could not read the relay registration");
+  }
   if (cached && Date.now() - cached.since < ttlMs &&
       cached.env.RGSU_LOGIN === env.RGSU_LOGIN && cached.env.RGSU_PASSWORD === env.RGSU_PASSWORD &&
-      cached.env.RELAY_URL === env.RELAY_URL && cached.env.RELAY_TOKEN === env.RELAY_TOKEN) {
+      cached.env.RELAY_URL === url && cached.env.RELAY_TOKEN === env.RELAY_TOKEN) {
     return cached;
   }
   const { RGSU_LOGIN, RGSU_PASSWORD } = env;
   if (!RGSU_LOGIN || !RGSU_PASSWORD) throw new PortalError("Configure RGSU_LOGIN and RGSU_PASSWORD");
-  const portal = new RelayPortal(env);
+  const activeEnv = { ...env, RELAY_URL: url };
+  const portal = new RelayPortal(activeEnv);
   await portal.login(RGSU_LOGIN, RGSU_PASSWORD);
-  const active = { env: { ...env }, since: Date.now(), portal };
+  const active = { env: activeEnv, since: Date.now(), portal };
   cached = active;
   return active;
 }
