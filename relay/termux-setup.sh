@@ -22,5 +22,4 @@ if [[ ! -f $config ]]; then
 fi
 chmod 600 "$config"
 
-termux-wake-lock
 printf 'Relay installed. Start it with: bash %q\n' "$app_dir/run.sh"

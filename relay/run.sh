@@ -23,6 +23,7 @@ app_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 tunnel_log=$(mktemp)
 relay_pid=
 ssh_pid=
+wake_lock=
 
 stop_tunnel() {
   if [[ -n $ssh_pid ]]; then
@@ -38,6 +39,9 @@ cleanup() {
     kill "$relay_pid" 2>/dev/null || :
     wait "$relay_pid" 2>/dev/null || :
   fi
+  if [[ -n $wake_lock ]]; then
+    termux-wake-unlock || :
+  fi
   rm -f "$tunnel_log"
 }
 
@@ -45,8 +49,8 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-if command -v termux-wake-lock >/dev/null 2>&1; then
-  termux-wake-lock
+if command -v termux-wake-lock >/dev/null 2>&1 && command -v termux-wake-unlock >/dev/null 2>&1 && termux-wake-lock; then
+  wake_lock=1
 fi
 
 relay_running() {
