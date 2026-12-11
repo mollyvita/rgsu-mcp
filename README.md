@@ -38,7 +38,25 @@ The tools do not submit document requests, mark notifications as read, make paym
 
 ## Relay
 
-The relay runs on a device that can open `https://my.rgsu.net/` directly. The Node server only listens on loopback; a reverse tunnel provides HTTPS for the Worker to reach it. It does not store portal passwords, cookies or responses. Access to the relay requires a separate, randomly generated token.
+The relay runs on a device that can open `https://my.rgsu.net/` directly. The Node server only listens on loopback; a reverse tunnel or a VPS reverse proxy provides HTTPS for the Worker to reach it. It does not store portal passwords, cookies or responses. Access to the relay requires a separate, randomly generated token.
+
+### VPS (Debian/Ubuntu with systemd)
+
+1. Install [Node.js LTS](https://nodejs.org/en/download) (22 or newer) system-wide at `/usr/bin/node` or `/usr/local/bin/node`. A PTY is needed for the token prompt when installing over SSH.
+2. Point a hostname at the VPS or use `<IPv4-with-dashes>.sslip.io`. Allow inbound TCP 80 and 443 for Caddy and certificate issuance, plus your SSH port for administration. Do not open 8788; the relay listens only on `127.0.0.1:8788`.
+3. From the checkout on the VPS, run the installer as root and enter the **existing** Worker `RELAY_TOKEN` when prompted. It installs Caddy and the systemd units. Only the relay token is stored on the VPS, in root-owned `/etc/rgsu-relay.env` (mode `600`).
+
+```bash
+sudo bash relay/vps-setup.sh '<VPS hostname>' 'https://<Worker hostname>'
+```
+
+The installer does not change the Worker immediately. The hourly timer registers the VPS after RGSU's IPv4 `/login` returns HTTP 200 and the local Caddy HTTPS check succeeds. After receiving HTTP 204 from the Worker, it records the successful registration locally and stops posting for that address. Stop any old relay runner once the VPS takes over so that it doesn't overwrite the KV registration on reconnect.
+
+```bash
+systemctl list-timers rgsu-relay-register.timer
+sudo journalctl -u rgsu-relay-register.service
+curl -sS -o /dev/null -w '%{http_code}\n' 'https://<VPS hostname>/fetch' # 404 without a token
+```
 
 ### Android (Termux)
 
