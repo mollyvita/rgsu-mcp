@@ -2,7 +2,8 @@
 set -euo pipefail
 
 state="${STATE_DIRECTORY:?}/registered"
-if [[ -f $state && $(<"$state") == "${RELAY_ORIGIN:?}" ]]; then
+registration="${WORKER_URL:?}"$'\n'"${RELAY_ORIGIN:?}"
+if [[ -f $state && $(<"$state") == "$registration" ]]; then
   exit 0
 fi
 
@@ -24,5 +25,5 @@ if ! status=$(printf 'header = "x-relay-token: %s"\n' "${RELAY_TOKEN:?}" |
   exit 1
 fi
 
-printf '%s\n' "$RELAY_ORIGIN" > "$state"
+printf '%s\n' "$registration" > "$state"
 printf 'Registered the VPS relay.\n'

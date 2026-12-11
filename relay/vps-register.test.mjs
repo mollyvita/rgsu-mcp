@@ -25,7 +25,7 @@ case "$url" in
     printf '%s' "$PORTAL_STATUS"
     [[ $PORTAL_STATUS != 000 ]] || exit 28
     ;;
-  https://worker.example/relay/register)
+  "\${WORKER_URL}/relay/register")
     [[ " $* " == *' --data {"url":"https://vps.example"} '* && " $* " != *relay-fixture* ]]
     [[ $(< /dev/stdin) == 'header = "x-relay-token: relay-fixture"' ]]
     printf 'POST\\n' >> "$STATE_DIRECTORY/requests"
@@ -36,10 +36,10 @@ esac
 `, { mode: 0o700 });
 
   const script = fileURLToPath(new URL("./vps-register.sh", import.meta.url));
-  const run = (httpsStatus, portalStatus, registrationStatus) => exec("bash", [script], {
+  const run = (httpsStatus, portalStatus, registrationStatus, workerUrl = "https://worker.example") => exec("bash", [script], {
     env: {
       ...process.env, PATH: `${root}:${process.env.PATH}`, STATE_DIRECTORY: root,
-      RELAY_TOKEN: "relay-fixture", RELAY_ORIGIN: "https://vps.example", WORKER_URL: "https://worker.example",
+      RELAY_TOKEN: "relay-fixture", RELAY_ORIGIN: "https://vps.example", WORKER_URL: workerUrl,
       HTTPS_STATUS: httpsStatus, PORTAL_STATUS: portalStatus, REGISTRATION_STATUS: registrationStatus,
     },
   });
@@ -51,6 +51,10 @@ esac
   await assert.rejects(readFile(join(root, "registered")), { code: "ENOENT" });
   assert.match((await run("404", "200", "204")).stdout, /Registered the VPS relay/);
   assert.equal((await run("404", "200", "204")).stdout, "");
-  assert.equal(await readFile(join(root, "registered"), "utf8"), "https://vps.example\n");
-  assert.equal(await readFile(join(root, "requests"), "utf8"), "POST\nPOST\n");
+  assert.equal(await readFile(join(root, "registered"), "utf8"), "https://worker.example\nhttps://vps.example\n");
+  const newWorker = "https://another-worker.example";
+  assert.match((await run("404", "200", "204", newWorker)).stdout, /Registered the VPS relay/);
+  assert.equal((await run("404", "200", "204", newWorker)).stdout, "");
+  assert.equal(await readFile(join(root, "registered"), "utf8"), `${newWorker}\nhttps://vps.example\n`);
+  assert.equal(await readFile(join(root, "requests"), "utf8"), "POST\nPOST\nPOST\n");
 });

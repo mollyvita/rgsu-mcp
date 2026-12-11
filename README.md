@@ -50,7 +50,7 @@ The relay runs on a device that can open `https://my.rgsu.net/` directly. The No
 sudo bash relay/vps-setup.sh '<VPS hostname>' 'https://<Worker hostname>'
 ```
 
-The installer does not change the Worker immediately. The hourly timer registers the VPS after RGSU's IPv4 `/login` returns HTTP 200 and the local Caddy HTTPS check succeeds. After receiving HTTP 204 from the Worker, it records the successful registration locally and stops posting for that address. Stop any old relay runner once the VPS takes over so that it doesn't overwrite the KV registration on reconnect.
+The installer does not change the Worker immediately. The hourly timer registers the VPS after RGSU's IPv4 `/login` returns HTTP 200 and the local Caddy HTTPS check succeeds. After receiving HTTP 204 from the Worker, it records the successful registration locally and stops posting for that Worker and relay URL. Stop any old relay runner once the VPS takes over so that it doesn't overwrite the KV registration on reconnect.
 
 ```bash
 systemctl list-timers rgsu-relay-register.timer
