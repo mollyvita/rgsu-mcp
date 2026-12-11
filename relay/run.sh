@@ -49,8 +49,13 @@ if command -v termux-wake-lock >/dev/null 2>&1; then
   termux-wake-lock
 fi
 
-node "$app_dir/relay.mjs" &
-relay_pid=$!
+relay_running() {
+  kill -0 "$relay_pid" 2>/dev/null
+}
+
+tunnel_running() {
+  kill -0 "$ssh_pid" 2>/dev/null && relay_running
+}
 
 find_url() {
   local provider=$1 line candidate
@@ -106,17 +111,17 @@ run_tunnel() {
   ssh_pid=$!
 
   for ((attempt=0; attempt<25; attempt++)); do
+    if ! tunnel_running; then break; fi
     if tunnel_url=$(find_url "$provider"); then break; fi
-    if ! kill -0 "$ssh_pid" 2>/dev/null; then break; fi
     sleep 1
   done
   if [[ -n $tunnel_url ]]; then
     for ((attempt=0; attempt<3; attempt++)); do
-      if ! kill -0 "$ssh_pid" 2>/dev/null; then break; fi
+      if ! tunnel_running; then break; fi
       if register "$tunnel_url"; then
         printf 'Registered %s tunnel.\n' "$provider"
-        wait "$ssh_pid" || :
-        ssh_pid=
+        while tunnel_running; do sleep 1; done
+        stop_tunnel
         printf '%s disconnected.\n' "$provider"
         return
       fi
@@ -127,12 +132,18 @@ run_tunnel() {
   printf '%s tunnel unavailable.\n' "$provider" >&2
 }
 
-while kill -0 "$relay_pid" 2>/dev/null; do
-  run_tunnel serveo -R "80:127.0.0.1:$RELAY_PORT" serveo.net
-  if ! kill -0 "$relay_pid" 2>/dev/null; then break; fi
-  run_tunnel pinggy -p 443 -R "0:127.0.0.1:$RELAY_PORT" a.pinggy.io
+while :; do
+  node "$app_dir/relay.mjs" &
+  relay_pid=$!
+  while relay_running; do
+    run_tunnel serveo -R "80:127.0.0.1:$RELAY_PORT" serveo.net
+    if ! relay_running; then break; fi
+    run_tunnel pinggy -p 443 -R "0:127.0.0.1:$RELAY_PORT" a.pinggy.io
+    if ! relay_running; then break; fi
+    sleep 5
+  done
+  wait "$relay_pid" 2>/dev/null || :
+  relay_pid=
+  printf 'The local relay stopped; restarting in 5 seconds.\n' >&2
   sleep 5
 done
-
-printf 'The local relay stopped.\n' >&2
-exit 1

@@ -66,3 +66,54 @@ exec sleep 30
     }
   }
 });
+
+test("replaces the registered tunnel when the local relay exits", { timeout: 20_000 }, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "rgsu-relay-restart-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await Promise.all([
+    writeFile(join(root, ".rgsu-relay.env"), "WORKER_URL=https://worker.example\nRELAY_TOKEN=relay-fixture\n", { mode: 0o600 }),
+    writeFile(join(root, "ssh"), `#!/usr/bin/env bash
+printf '%s\\n' "$$" >> "$HOME/tunnels"
+printf 'Forwarding HTTP traffic from https://tunnel-%s.serveousercontent.com\\n' "$$"
+exec sleep 30
+`, { mode: 0o700 }),
+    writeFile(join(root, "node"), `#!/usr/bin/env bash
+if [[ $1 == --input-type=module ]]; then
+  cat >/dev/null
+  printf '%s\\n' "$3" >> "$HOME/registrations"
+  exit
+fi
+printf '%s\\n' "$$" >> "$HOME/relays"
+exec sleep 30
+`, { mode: 0o700 }),
+  ]);
+  const child = spawn("bash", [fileURLToPath(new URL("./run.sh", import.meta.url))], {
+    env: { ...process.env, HOME: root, PATH: `${root}:${process.env.PATH}` },
+    detached: true, stdio: "ignore",
+  });
+  const exited = once(child, "exit");
+  const entries = async (name, count) => {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const values = (await readFile(join(root, name), "utf8").catch(() => "")).trim().split("\n").filter(Boolean);
+      if (values.length >= count) return values;
+      await wait(100);
+    }
+    assert.fail(`Timed out waiting for ${count} entries in ${name}`);
+  };
+  try {
+    await entries("registrations", 1);
+    const [relay] = await entries("relays", 1);
+    process.kill(Number(relay), "SIGKILL");
+    const registrations = await entries("registrations", 2);
+    const [oldTunnel, newTunnel] = await entries("tunnels", 2);
+    const relays = await entries("relays", 2);
+    assert.notEqual(relays[0], relays[1]);
+    assert.deepEqual(registrations, [oldTunnel, newTunnel].map((pid) => `https://tunnel-${pid}.serveousercontent.com`));
+    assert.throws(() => process.kill(Number(oldTunnel), 0), { code: "ESRCH" });
+  } finally {
+    if (child.exitCode === null) {
+      try { process.kill(-child.pid, "SIGTERM"); } catch {}
+      await exited;
+    }
+  }
+});
